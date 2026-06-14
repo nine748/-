@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>極致考場級：自製模擬考系統</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://jsdelivr.net"></script>
+    <style>
+        .option-btn { transition: all 0.2s ease; }
+        /* 網頁文字選取時自動呈現黃色螢光筆效果 */
+        ::selection { background-color: #fef08a; color: #1e293b; }
+        .dark ::selection { background-color: #eab308; color: #0f172a; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between font-sans transition-colors duration-200">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-indigo-600 dark:bg-indigo-900 text-white shadow-md p-4">
+        <div class="max-w-4xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <h1 class="text-xl font-bold tracking-wide">🎓 證照自主模擬考系統</h1>
+                <span id="timer-display" class="hidden bg-rose-500 text-white font-mono px-3 py-1 rounded-full text-sm font-bold animate-pulse">⏱️ 60:00</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <!-- 深色模式切換 -->
+                <button onclick="toggleDarkMode()" class="p-2 rounded-lg bg-indigo-700 dark:bg-indigo-800 hover:opacity-90 text-sm">
+                    🌓 🌓
+                </button>
+                <button id="mode-btn" onclick="toggleMode()" class="bg-indigo-700 dark:bg-indigo-800 hover:opacity-90 px-4 py-2 rounded-lg text-sm font-medium transition">
+                    切換模式：全部題目
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="max-w-4xl w-full mx-auto p-4 flex-grow flex flex-col justify-center">
+        
+        <!-- 狀態：載入中 -->
+        <div id="loading-view" class="text-center py-12">
+            <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 dark:border-indigo-400 mx-auto mb-4"></div>
+            <p class="text-slate-500 dark:text-slate-400 font-medium">正在從 Google 試算表載入題庫...</p>
+        </div>
+
+        <!-- 狀態：準備開始 -->
+        <div id="start-view" class="hidden bg-white dark:bg-slate-800 p-8 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 text-center max-w-md mx-auto w-full">
+            <h2 class="text-2xl font-bold mb-2">正式考場模式</h2>
+            <p id="pool-info" class="text-slate-500 dark:text-slate-400 mb-6">目前題庫共有 0 題</p>
+            
+            <div class="mb-6 text-left bg-slate-50 dark:bg-slate-700/50 p-4 rounded-xl space-y-2 text-sm">
+                <p class="font-semibold">💡 考場新功能說明：</p>
+                <p>1. ⏳ 每次測驗限時 **20 分鐘**，時間到自動交卷。</p>
+                <p>2. 🖍️ 題目上可**直接滑鼠選取文字**，自帶黃色螢光筆畫線功能。</p>
+                <p>3. ⭐ 不確定的題目可點擊「加入最愛」，結算前可追蹤。</p>
+            </div>
+
+            <button onclick="startExam()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl shadow-md transition">
+                開始測驗（隨機抽 20 題）
+            </button>
+        </div>
+
+        <!-- 狀態：測驗中 -->
+        <div id="quiz-view" class="hidden bg-white dark:bg-slate-800 p-6 md:p-8 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 w-full">
+            <div class="flex justify-between items-center mb-6 text-sm font-semibold text-slate-400">
+                <span id="quiz-progress">題目 1 / 20</span>
+                <div class="flex items-center gap-3">
+                    <!-- 最愛標記按鈕 -->
+                    <button id="flag-btn" onclick="toggleFlag()" class="text-slate-400 hover:text-amber-500 font-medium flex items-center gap-1 transition">
+                        ⭐ 標記此題
+                    </button>
+                    <span id="quiz-score-track">目前得分：0</span>
+                </div>
+            </div>
+            
+            <!-- 題目敘述 -->
+            <div class="mb-6">
+                <span class="inline-block bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 text-xs px-2.5 py-1 rounded-md font-bold mb-2" id="quiz-id-tag">ID: 1</span>
+                <p class="text-xs text-amber-600 dark:text-amber-400 mb-1 font-medium">💡 提示：可用滑鼠選取下方文字進行螢光筆標記</p>
+                <h3 id="question-text" class="text-lg md:text-xl font-bold text-slate-800 dark:text-slate-100 leading-relaxed user-select-text"></h3>
+            </div>
+
+            <!-- 選項區 -->
+            <div id="options-container" class="space-y-3 mb-6"></div>
+
+            <!-- 解析區 -->
+            <div id="analysis-container" class="hidden bg-slate-50 dark:bg-slate-700/50 border-l-4 border-indigo-500 p-4 rounded-r-xl mb-6">
+                <div class="flex justify-between items-start mb-2">
+                    <h4 class="font-bold text-slate-700 dark:text-slate-200">💡 答案與解析</h4>
+                    <!-- AI 錯題家教按鈕 -->
+                    <button id="ai-tutor-btn" onclick="askAITutor()" class="bg-purple-600 hover:bg-purple-700 text-white text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1 font-semibold shadow-sm transition">
+                        🤖 問 AI 家教
+                    </button>
+                </div>
+                <p id="analysis-text" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+            </div>
+
+            <!-- 下一題按鈕 -->
+            <button id="next-btn" onclick="nextQuestion()" class="hidden w-full bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white font-semibold py-3 rounded-xl transition text-center">
+                下一題 ➜
+            </button>
+        </div>
+
+        <!-- 狀態：結算頁面 -->
+        <div id="result-view" class="hidden bg-white dark:bg-slate-800 p-8 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-700 text-center max-w-md mx-auto w-full">
+            <div class="text-6xl mb-4">🏆</div>
+            <h2 class="text-2xl font-bold mb-1">測驗結束</h2>
+            <div id="final-score" class="text-5xl font-black text-indigo-600 dark:text-indigo-400 my-4">0 <span class="text-lg font-normal text-slate-400">分</span></div>
+            <p id="result-summary" class="text-slate-500 dark:text-slate-400 mb-2">答對 0 題，答錯 0 題</p>
+            <p id="flag-summary" class="text-xs text-amber-600 dark:text-amber-400 mb-6 font-medium">本次標記不確定題目：0 題</p>
+            <div class="space-y-3">
+                <button onclick="resetSystem()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition">
+                    再考一次
+                </button>
+                <button id="retry-wrong-btn" onclick="switchMode('wrong')" class="w-full bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 dark:text-rose-400 text-rose-600 font-semibold py-3 rounded-xl transition hidden">
+                    單獨特訓：只練錯題
+                </button>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- 頁尾 -->
+    <footer class="text-center text-xs text-slate-400 dark:text-slate-500 p-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-800">
+        本系統由開源前端技術與 Google 試算表驅動
+    </footer>
+
+    <script>
+        // ================= 配置您的 Google 試算表 CSV 網址 =================
+        const CSV_URL = "https://docs.google.com/spreadsheets/d/1ITUgeofcSmDkX9AO95oW9I57EyrIYBrtXYbvrRO15hQ/edit?gid=0#gid=0"; 
+        const EXAM_TIME_LIMIT = 20 * 60; // 測驗限制時間（20分鐘，單位為秒）
+        // =================================================================
+
+        let allQuestions = [];      
+        let currentPool = [];       
+        let examQuestions = [];     
+        let currentIndex = 0;       
+        let score = 0;              
+        let wrongCount = 0;         
+        let correctCount = 0;       
+        let isAnswered = false;     
+        let currentMode = 'all';    
+        
+        let timerInterval = null;
+        let timeLeft = EXAM_TIME_LIMIT;
+        let flaggedIds = new Set(); // 存放本次測驗被標記為最愛的題目 ID
+
+        // 初始化
+        window.addEventListener('DOMContentLoaded', () => {
+            // 檢查本地深色模式設定
+            if (localStorage.getItem('dark-mode') === 'true') {
+                document.documentElement.classList.add('dark');
+            }
+            fetchCSV();
+        });
+
+        // 切換深色模式
+        function toggleDarkMode() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.setItem('dark-mode', isDark);
+        }
+
+        // 讀取並解析 CSV 資料
+        async function fetchCSV() {
+            try {
+                const response = await fetch(CSV_URL);
+                if (!response.ok) throw new Error("無法讀取 CSV 資料");
+                const data = await response.text();
+                const rows = data.split('\n').map(row => parseCSVRow(row));
+                
+                allQuestions = rows.slice(1).filter(row => row.length >= 4).map(row => {
+                    return {
+                        id: row[0]?.trim(),
+                        question: row[1]?.trim(),
+                        options: row[2]?.trim().split('|'), 
+                        answer: row[3]?.trim().toUpperCase(),
+                        analysis: row[4]?.trim() || "本題暫無解析說明。"
+                    };
+                });
+
+                showView('start-view');
+                updatePoolInfo();
+            } catch (error) {
+                console.error(error);
+                document.getElementById('loading-view').innerHTML = `
+                    <p class="text-rose-500 font-semibold">❌ 題庫載入失敗</p>
+                `;
+            }
+        }
+
+        function parseCSVRow(text) {
+            let p = '', r = []; let q = false;
+            for (let i = 0; i < text.length; i++) {
+                let c = text[i];
+                if (c === '"') { q = !q; }
+                else if (c === ',' && !q) { r.push(p); p = ''; }
+                else if (c === '\r') { }
+                else { p += c; }
+            }
+            r.push(p); return r;
+        }
+
+        function updatePoolInfo() {
+
+
+const wrongIds = getWrongList();
+if (currentMode === 'wrong') {
+currentPool = allQuestions.filter(q => wrongIds.includes(q.id));
+document.getElementById('pool-info').innerText = 目前錯題本共有 ${currentPool.length} 題;
+document.getElementById('mode-btn').innerText = 切換模式：只練錯題 (${currentPool.length});
+} else {
+currentPool = [...allQuestions];
+document.getElementById('pool-info').innerText = 目前總題庫共有 ${currentPool.length} 題;
+document.getElementById('mode-btn').innerText = 切換模式：全部題目;
+}
+const retryBtn = document.getElementById('retry-wrong-btn');
+if (wrongIds.length > 0) retryBtn.classList.remove('hidden');
+else retryBtn.classList.add('hidden');
+}
+function toggleMode() {
+currentMode = (currentMode === 'all') ? 'wrong' : 'all';
+updatePoolInfo();
+}
+function switchMode(mode) {
+currentMode = mode;
+updatePoolInfo();
+startExam();
+}
+// 開始測驗與啟動計時器
+function startExam() {
+if (currentPool.length === 0) {
+alert("目前沒有題目可以練習喔！");
+return;
+}
+let shuffled = [...currentPool];
+for (let i = shuffled.length - 1; i > 0; i--) {
+const j = Math.floor(Math.random() * (i + 1));
+[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+}
+const limit = Math.min(20, shuffled.length);
+examQuestions = shuffled.slice(0, limit);
+currentIndex = 0; score = 0; wrongCount = 0; correctCount = 0;
+flaggedIds.clear();
+// 計時器初始化
+timeLeft = EXAM_TIME_LIMIT;
+document.getElementById('timer-display').classList.remove('hidden');
+updateTimerDisplay();
+clearInterval(timerInterval);
+timerInterval = setInterval(() => {
+timeLeft--;
+updateTimerDisplay();
+if (timeLeft <= 0) {
+clearInterval(timerInterval);
+alert("⏰ 時間到！系統已自動幫您交卷結算。");
+showResult();
+}
+}, 1000);
+showView('quiz-view');
+renderQuestion();
+}
+function updateTimerDisplay() {
+const minutes = Math.floor(timeLeft / 60);
+const seconds = timeLeft % 60;
+document.getElementById('timer-display').innerText = ⏱️ ${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')};
+}
+// 渲染題目與標記最愛檢查
+function renderQuestion() {
+isAnswered = false;
+const q = examQuestions[currentIndex];
+document.getElementById('analysis-container').classList.add('hidden');
+document.getElementById('next-btn').classList.add('hidden');
+document.getElementById('quiz-progress').innerText = 題目 ${currentIndex + 1} / ${examQuestions.length};
+document.getElementById('quiz-id-tag').innerText = ID: ${q.id};
+document.getElementById('question-text').innerText = q.question;
+// 檢查此題是否曾被加入最愛
+const flagBtn = document.getElementById('flag-btn');
+if (flaggedIds.has(q.id)) {
+flagBtn.innerText = "⭐ 已標記最愛";
+flagBtn.classList.add('text-amber-500');
+} else {
+flagBtn.innerText = "⭐ 標記此題";
+flagBtn.classList.remove('text-amber-500');
+}
+const container = document.getElementById('options-container');
+container.innerHTML = '';
+const optionLabels = ['A', 'B', 'C', 'D', 'E', 'F'];
+q.options.forEach((opt, idx) => {
+const label = optionLabels[idx] || (idx + 1).toString();
+const btn = document.createElement('button');
+btn.className = "option-btn w-full text-left p-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 hover:bg-indigo-50/30 font-medium flex items-center gap-3";
+btn.innerHTML = <span class="flex-shrink-0 w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-sm font-bold text-slate-500">${label}</span> <span class="text-slate-700 dark:text-slate-200">${opt}</span>;
+btn.onclick = () => handleAnswer(label, btn);
+container.appendChild(btn);
+});
+}
+// 切換不確定標記（加入最愛）
+function toggleFlag() {
+const q = examQuestions[currentIndex];
+const flagBtn = document.getElementById('flag-btn');
+if (flaggedIds.has(q.id)) {
+flaggedIds.delete(q.id);
+flagBtn.innerText = "⭐ 標記此題";
+flagBtn.classList.remove('text-amber-500');
+} else {
+flaggedIds.add(q.id);
+flagBtn.innerText = "⭐ 已標記最愛";
+flagBtn.classList.add('text-amber-500');
+}
+}
+function handleAnswer(selectedLabel, clickedBtn) {
+if (isAnswered) return;
+isAnswered = true;
+const q = examQuestions[currentIndex];
+const correctLabel = q.answer;
+const optionButtons = document.querySelectorAll('.option-btn');
+const optionLabels = ['A', 'B', 'C', 'D', 'E', 'F'];
+document.getElementById('analysis-text').innerText = q.analysis;
+document.getElementById('analysis-container').classList.remove('hidden');
+document.getElementById('next-btn').classList.remove('hidden');
+if (selectedLabel === correctLabel) {
+correctCount++;
+score += Math.round(100 / examQuestions.length);
+clickedBtn.classList.add('border-emerald-500', 'bg-emerald-50', 'dark:bg-emerald-950/30');
+clickedBtn.querySelector('span').classList.add('bg-emerald-500', 'text-white');
+} else {
+wrongCount++;
+saveToWrongList(q.id);
+clickedBtn.classList.add('border-rose-500', 'bg-rose-50', 'dark:bg-rose-950/30');
+clickedBtn.querySelector('span').classList.add('bg-rose-500', 'text-white');
+optionButtons.forEach((btn, idx) => {
+if (optionLabels[idx] === correctLabel) {
+btn.classList.add('border-emerald-500', 'bg-emerald-50/60', 'dark:bg-emerald-950/20');
+btn.querySelector('span').classList.add('bg-emerald-500', 'text-white');
+}
+});
+}
+document.getElementById('quiz-score-track').innerText = 目前得分：${score};
+}
+// AI 錯題家教：自動複製題目資訊並跳轉至 ChatGPT 等平台
+function askAITutor() {
+const q = examQuestions[currentIndex];
+const optionsText = q.options.map((opt, i) => ${['A','B','C','D','E','F'][i] || i}. ${opt}).join('\n');
+// 建立高含金量的 prompt 模板
+const promptText = 我正在準備考試，這題我寫錯了，請擔任我的專業證照家教，幫我詳細拆解觀念、說明為什麼正確答案是 (${q.answer})，以及其他選項錯在哪裡：\n\n【題目】\n${q.question}\n\n【選項】\n${optionsText}\n\n【原解析】\n${q.analysis};
+// 複製到剪貼簿並通知使用者
+navigator.clipboard.writeText(promptText).then(() => {
+alert("🤖 AI 家教提示：\n錯題大補帖與 Prompt 已自動複製到您的剪貼簿！\n點擊「確定」後將為您開啟 ChatGPT，您可以直接按 Ctrl+V (或貼上) 發送給 AI 獲得深入講解！");
+window.open("https://chatgpt.com", "_blank");
+}).catch(err => {
+console.error("無法複製：", err);
+// 備用方案：直接開新視窗把文字塞網址裡或提醒手動
+alert("因瀏覽器安全限制無法自動複製，請複製以下文字問 AI：\n\n" + promptText);
+});
+}
+function nextQuestion() {
+currentIndex++;
+if (currentIndex < examQuestions.length) {
+renderQuestion();
+} else {
+showResult();
+}
+}
+function showResult() {
+clearInterval(timerInterval);
+document.getElementById('timer-display').classList.add('hidden');
+showView('result-view');
+const finalScore = Math.min(100, Math.max(0, score));
+document.getElementById('final-score').innerHTML = ${finalScore} <span class="text-lg font-normal text-slate-400">分</span>;
+document.getElementById('result-summary').innerText = 本次共答對 ${correctCount} 題，答錯 ${wrongCount} 題。;
+document.getElementById('flag-summary').innerText = 本次標記不確定（最愛）題目：${flaggedIds.size} 題;
+updatePoolInfo();
+}
+function resetSystem() {
+showView('start-view');
+updatePoolInfo();
+}
+function showView(viewId) {
+const views = ['loading-view', 'start-view', 'quiz-view', 'result-view'];
+views.forEach(id => {
+const el = document.getElementById(id);
+if (id === viewId) el.classList.remove('hidden');
+else el.classList.add('hidden');
+});
+}
+function getWrongList() {
+const list = localStorage.getItem('wrong_exam_questions');
+return list ? JSON.parse(list) : [];
+}
+function saveToWrongList(id) {
+let list = getWrongList();
+if (!list.includes(id)) {
+list.push(id);
+localStorage.setItem('wrong_exam_questions', JSON.stringify(list));
+}
+}
+
